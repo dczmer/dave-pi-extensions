@@ -1,7 +1,7 @@
 ---
 title: "subagent: contact_supervisor question not visible in supervisor dialog"
 type: bug
-state: open
+state: complete
 author: Dave Czmer
 created: 2026-11-29
 updated: 2026-11-29
