@@ -1,0 +1,10 @@
+[project]
+name = "dave-pi-extensions"
+version = "0.1.0"
+description = "Python tooling for dave-pi-extensions"
+requires-python = ">=3.14"
+dependencies = []
+
+[tool.uv]
+# Python comes from the nixpkgs devShell (see flake.nix); never download one.
+python-preference = "only-system"
