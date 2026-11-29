@@ -9,6 +9,11 @@
 import type { ExtensionAPI } from '@earendil-works/pi-coding-agent';
 import { Type } from 'typebox';
 
+/**
+ * Register the child-only `contact_supervisor` tool with the subagent child session.
+ *
+ * @param pi - The pi extension API of the child process.
+ */
 export default function (pi: ExtensionAPI) {
   pi.registerTool({
     name: 'contact_supervisor',
@@ -23,10 +28,30 @@ export default function (pi: ExtensionAPI) {
       if (!ctx.hasUI) {
         return { content: [{ type: 'text', text: 'No supervisor channel available.' }], details: undefined };
       }
-      const answer = await ctx.ui.input('Subagent asks', params.question);
-      if (answer === undefined) {
+      if (params.question.trim() === '') {
         return {
-          content: [{ type: 'text', text: 'Supervisor dismissed the question. Proceed with best judgment.' }],
+          content: [
+            {
+              type: 'text',
+              text: 'Invalid question: a non-empty question is required. Retry with the actual question you need answered.',
+            },
+          ],
+          details: undefined,
+        };
+      }
+      // The question goes in the title: pi's ExtensionInputComponent never
+      // renders the placeholder argument, so it must not carry content.
+      const answer = await ctx.ui.input(`Subagent asks: ${params.question}`, 'Type your answer');
+      if (answer === undefined || answer.trim() === '') {
+        return {
+          content: [
+            {
+              type: 'text',
+              text:
+                'No answer from supervisor (question dismissed or empty response). ' +
+                'Proceed autonomously with your best judgment; do not treat this as confirmation or approval.',
+            },
+          ],
           details: undefined,
         };
       }
