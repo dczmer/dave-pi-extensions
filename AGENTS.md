@@ -16,6 +16,8 @@ Node modules managed at project root only. All extensions use shared dependencie
 ## What burned us before
 
 - Past incident: a migration reported "completed" while 14% of rows were silently skipped. Verify row counts.
+- Never run trigger/retrieval/shaping/pressure tests against a skill as part of an
+  automated plan. The user runs those manually to control spend and timing.
 
 ## Keep this file honest
 
