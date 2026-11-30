@@ -25,7 +25,7 @@
 
 **Purpose**: Establish a green baseline before touching guard code
 
-- [ ] T001 Run `npm test` and `npm run typecheck` at the repo root to confirm a green baseline; record any pre-existing failures so they are not mistaken for regressions
+- [X] T001 Run `npm test` and `npm run typecheck` at the repo root to confirm a green baseline; record any pre-existing failures so they are not mistaken for regressions
 
 ---
 
@@ -47,13 +47,13 @@
 
 > **NOTE: Write these tests FIRST, ensure they FAIL before implementation**
 
-- [ ] T002 [US1] Add failing regression tests to `test/extensions/pi-gate/bash-guard.test.ts` for contract rules R1–R3 from `contracts/guard-decision-contract.md`: (a) repro case `cd test && touch ../README.md` classifies the project README with no prompt; (b) `cd /tmp && touch file.txt` resolves to `/tmp/file.txt`; (c) `touch ./README.md && cd /tmp && touch file.txt` resolves `./README.md` against the session cwd and `file.txt` against `/tmp`; (d) `cd a && cd b/c && touch ../x` composes relative cd steps. Use the existing `createConfigResult` fake-config helper; no `process.env` mutation (Constitution III)
+- [X] T002 [US1] Add failing regression tests to `test/extensions/pi-gate/bash-guard.test.ts` for contract rules R1–R3 from `contracts/guard-decision-contract.md`: (a) repro case `cd test && touch ../README.md` classifies the project README with no prompt; (b) `cd /tmp && touch file.txt` resolves to `/tmp/file.txt`; (c) `touch ./README.md && cd /tmp && touch file.txt` resolves `./README.md` against the session cwd and `file.txt` against `/tmp`; (d) `cd a && cd b/c && touch ../x` composes relative cd steps. Use the existing `createConfigResult` fake-config helper; no `process.env` mutation (Constitution III)
 
 ### Implementation for User Story 1
 
-- [ ] T003 [US1] Implement effective-cwd tracking in `checkBashCommand` in `extensions/pi-gate/bash-guard.ts`: initialize an `effectiveCwd` from the session `cwd` and pass it (not the loop-invariant `cwd`) to `checkSingleCommand` per statement. Model the state per `EffectiveWorkingDirectory` in `data-model.md`: initial value = session cwd; statements before the first `cd` resolve against the initial value; updates compose across chained relative `cd`s
-- [ ] T004 [US1] Add an exported helper (with TSDoc/JSDoc per repo convention) in `extensions/pi-gate/bash-guard.ts` that classifies a statement entry's cwd impact and resolves statically resolvable plain-`cd` targets (absolute and relative, including `..`) against the current effective cwd, normalizing to an absolute path per `CdResolution.resolvable(dir)` in `data-model.md`. Plain `cd` statements are evaluated with the pre-`cd` cwd; the update applies only to subsequent statements (contract rule R3)
-- [ ] T005 [US1] Run `npm test` and confirm the T002 tests pass and no prior tests regress
+- [X] T003 [US1] Implement effective-cwd tracking in `checkBashCommand` in `extensions/pi-gate/bash-guard.ts`: initialize an `effectiveCwd` from the session `cwd` and pass it (not the loop-invariant `cwd`) to `checkSingleCommand` per statement. Model the state per `EffectiveWorkingDirectory` in `data-model.md`: initial value = session cwd; statements before the first `cd` resolve against the initial value; updates compose across chained relative `cd`s
+- [X] T004 [US1] Add an exported helper (with TSDoc/JSDoc per repo convention) in `extensions/pi-gate/bash-guard.ts` that classifies a statement entry's cwd impact and resolves statically resolvable plain-`cd` targets (absolute and relative, including `..`) against the current effective cwd, normalizing to an absolute path per `CdResolution.resolvable(dir)` in `data-model.md`. Plain `cd` statements are evaluated with the pre-`cd` cwd; the update applies only to subsequent statements (contract rule R3)
+- [X] T005 [US1] Run `npm test` and confirm the T002 tests pass and no prior tests regress
 
 **Checkpoint**: At this point, User Story 1 is fully functional — the repro case produces no prompt, and absolute/relative `cd` targets track correctly.
 
@@ -69,13 +69,13 @@
 
 > **NOTE: Write these tests FIRST, ensure they FAIL before implementation**
 
-- [ ] T006 [US2] Add failing tests to `test/extensions/pi-gate/bash-guard.test.ts` for contract rule R4: (a) `cd "$(pwd)" && touch x.txt` (dynamic target) escalates; (b) `cd - && touch x.txt` escalates; (c) `pushd /tmp && touch x.txt` escalates; (d) `popd && touch x.txt` escalates; (e) a `cd` inside a subshell/statement-group node escalates. Each test asserts the judge path is invoked (inject a fake completer via existing `BashGuardOptions`) and that per-statement path classification is NOT attempted against a stale cwd
+- [X] T006 [US2] Add failing tests to `test/extensions/pi-gate/bash-guard.test.ts` for contract rule R4: (a) `cd "$(pwd)" && touch x.txt` (dynamic target) escalates; (b) `cd - && touch x.txt` escalates; (c) `pushd /tmp && touch x.txt` escalates; (d) `popd && touch x.txt` escalates; (e) a `cd` inside a subshell/statement-group node escalates. Each test asserts the judge path is invoked (inject a fake completer via existing `BashGuardOptions`) and that per-statement path classification is NOT attempted against a stale cwd
 
 ### Implementation for User Story 2
 
-- [ ] T007 [US2] Extend the cwd-impact helper from T004 in `extensions/pi-gate/bash-guard.ts` to return `CdResolution.untrackable` (per `data-model.md`) for: `cd` targets containing any expansion/substitution/glob, `cd -`, `pushd`/`popd`, and `cd` statements flagged as occurring under a `Subshell`/statement-group node. In `checkBashCommand`, on `untrackable` stop per-statement evaluation and escalate the whole original command to the judge/manual-approval path, mirroring the existing unparseable-command fallback (research.md Decision 3)
-- [ ] T008 [US2] Extend `parseStatementEntries` in `extensions/pi-gate/bash-guard.ts` to mark entries that appear under `Subshell` or statement-group nodes so the helper from T007 can detect them; keep command-expansion subshell entries (`cmd === null`) unaffected per `CdResolution.ignored-subshell-cd` in `data-model.md` (research.md Decision 4)
-- [ ] T009 [US2] Run `npm test` and confirm the T006 tests pass and no prior tests regress
+- [X] T007 [US2] Extend the cwd-impact helper from T004 in `extensions/pi-gate/bash-guard.ts` to return `CdResolution.untrackable` (per `data-model.md`) for: `cd` targets containing any expansion/substitution/glob, `cd -`, `pushd`/`popd`, and `cd` statements flagged as occurring under a `Subshell`/statement-group node. In `checkBashCommand`, on `untrackable` stop per-statement evaluation and escalate the whole original command to the judge/manual-approval path, mirroring the existing unparseable-command fallback (research.md Decision 3)
+- [X] T008 [US2] Extend `parseStatementEntries` in `extensions/pi-gate/bash-guard.ts` to mark entries that appear under `Subshell` or statement-group nodes so the helper from T007 can detect them; keep command-expansion subshell entries (`cmd === null`) unaffected per `CdResolution.ignored-subshell-cd` in `data-model.md` (research.md Decision 4)
+- [X] T009 [US2] Run `npm test` and confirm the T006 tests pass and no prior tests regress
 
 **Checkpoint**: At this point, every untrackable-cwd command escalates with zero silent mis-resolution (SC-003).
 
@@ -91,12 +91,12 @@
 
 > **NOTE: Write these tests FIRST, ensure they FAIL before implementation**
 
-- [ ] T010 [US3] Add failing tests to `test/extensions/pi-gate/bash-guard.test.ts` for spec US3: (a) `cd ../other && touch x.txt` resolves against the sibling directory; (b) `cd ~/projects && touch x.txt` resolves against the home directory; (c) bare `cd && touch x.txt` resolves against the home directory. Mock `homedir()` with `t.mock.method` per Constitution III — no env mutation
+- [X] T010 [US3] Add failing tests to `test/extensions/pi-gate/bash-guard.test.ts` for spec US3: (a) `cd ../other && touch x.txt` resolves against the sibling directory; (b) `cd ~/projects && touch x.txt` resolves against the home directory; (c) bare `cd && touch x.txt` resolves against the home directory. Mock `homedir()` with `t.mock.method` per Constitution III — no env mutation
 
 ### Implementation for User Story 3
 
-- [ ] T011 [US3] Extend the cwd-impact helper from T004 in `extensions/pi-gate/bash-guard.ts` to resolve `~` and `~/path` targets and bare `cd` (no argument) against the user's home directory, normalizing to absolute paths per `CdResolution.resolvable(dir)` in `data-model.md`. A bare `cd` statement itself still evaluates with the pre-`cd` cwd (contract rule R3)
-- [ ] T012 [US3] Run `npm test` and confirm the T010 tests pass and no prior tests regress
+- [X] T011 [US3] Extend the cwd-impact helper from T004 in `extensions/pi-gate/bash-guard.ts` to resolve `~` and `~/path` targets and bare `cd` (no argument) against the user's home directory, normalizing to absolute paths per `CdResolution.resolvable(dir)` in `data-model.md`. A bare `cd` statement itself still evaluates with the pre-`cd` cwd (contract rule R3)
+- [X] T012 [US3] Run `npm test` and confirm the T010 tests pass and no prior tests regress
 
 **Checkpoint**: All user stories are independently functional; the full contract table in `contracts/guard-decision-contract.md` is covered by tests.
 
@@ -106,9 +106,9 @@
 
 **Purpose**: Quality gates and end-to-end validation
 
-- [ ] T013 Run all quality gates from the repo root: `npm test`, `npm run typecheck`, `npx eslint .`, `npm run format:check` — all must pass (Constitution IV)
-- [ ] T014 Execute the manual validation scenarios in `quickstart.md` (scenarios 2–5) in a live pi session and confirm the expected outcomes; do not run any skill trigger/retrieval/shaping/pressure tests — those are manual-only for the user (AGENTS.md)
-- [ ] T015 Verify JSDoc completeness on all new/changed exported functions in `extensions/pi-gate/bash-guard.ts` (every `@param` and `@returns` carries text)
+- [X] T013 Run all quality gates from the repo root: `npm test`, `npm run typecheck`, `npx eslint .`, `npm run format:check` — all must pass (Constitution IV)
+- [X] T014 Execute the manual validation scenarios in `quickstart.md` (scenarios 2–5) in a live pi session and confirm the expected outcomes; do not run any skill trigger/retrieval/shaping/pressure tests — those are manual-only for the user (AGENTS.md)
+- [X] T015 Verify JSDoc completeness on all new/changed exported functions in `extensions/pi-gate/bash-guard.ts` (every `@param` and `@returns` carries text)
 
 ---
 

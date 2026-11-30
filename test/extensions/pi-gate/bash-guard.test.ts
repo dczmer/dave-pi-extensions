@@ -1,7 +1,9 @@
 import { strictEqual, deepStrictEqual } from 'node:assert';
-import { test } from 'node:test';
+import { mock, test } from 'node:test';
 import { mkdirSync, readFileSync, existsSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { join, dirname } from 'node:path';
+import type { ExtensionUIContext } from '@earendil-works/pi-coding-agent';
 import { checkBashCommand, parseCommandStatements } from '../../../extensions/pi-gate/bash-guard.ts';
 import {
   resetSessionState,
@@ -10,7 +12,13 @@ import {
   setExternalEnabled,
 } from '../../../extensions/pi-gate/session.ts';
 import { withTempDir } from '../../utils/temp-dir.ts';
-import { createQueuedUIContext, createAssistantMessage, createModelRegistryStub } from '../../utils/pi-context.ts';
+import {
+  createQueuedUIContext,
+  createAssistantMessage,
+  createModelRegistryStub,
+  createUIContext,
+  createExtensionContext,
+} from '../../utils/pi-context.ts';
 import type { Model } from '@earendil-works/pi-ai';
 import { createConfigResult } from './utils/config.ts';
 
@@ -452,4 +460,200 @@ test('external paths inside a command allowed without prompting when external gu
   } finally {
     resetSessionState();
   }
+});
+
+// ---------------------------------------------------------------------------
+// cd-aware path resolution (specs/002-cd-aware-path-resolution)
+// Contract rules R1–R6 from contracts/guard-decision-contract.md
+// ---------------------------------------------------------------------------
+
+/** Config with cd/touch/echo bash patterns allowed and optional external allowances. */
+function createCdTrackingConfig(externalAllow: string[] = []) {
+  const merged = { bashAllow: ['cd', 'cd *', 'touch *', 'echo *'], externalAllow: [...externalAllow] };
+  return createConfigResult({
+    merged,
+    project: { bashAllow: [...merged.bashAllow], externalAllow: [...externalAllow] },
+    global: { bashAllow: [], externalAllow: [] },
+  });
+}
+
+/** Context whose editor records prefills and rejects (returns undefined). */
+function createPrefillCaptureContext(prefills: Array<string | undefined>) {
+  const ui = createUIContext({
+    editor: mock.fn(async (_title: string, prefill?: string) => {
+      prefills.push(prefill);
+      return undefined;
+    }) as unknown as ExtensionUIContext['editor'],
+  });
+  return createExtensionContext({ ui });
+}
+
+test('cd tracking (R2): repro — cd test && touch ../README.md resolves to the project README', async () => {
+  resetSessionState();
+  await withTempDir('pi-gate-', async (dir) => {
+    mkdirSync(join(dir, 'test'));
+    const ctx = createQueuedUIContext();
+    // Empty queues: any prompt would resolve to denial, so `true` proves silence.
+    const result = await checkBashCommand('cd test && touch ../README.md', dir, createCdTrackingConfig(), ctx);
+    strictEqual(result, true);
+    strictEqual(ctx._notifications.length, 0);
+  });
+});
+
+test('cd tracking (R2): absolute cd target — ../file.txt resolves against /tmp/deep', async () => {
+  resetSessionState();
+  const prefills: Array<string | undefined> = [];
+  const ctx = createPrefillCaptureContext(prefills);
+  // '/tmp/deep' approves the cd target exactly; '../file.txt' escapes it.
+  const result = await checkBashCommand(
+    'cd /tmp/deep && touch ../file.txt',
+    '/fake/cwd',
+    createCdTrackingConfig(['/tmp/deep']),
+    ctx,
+  );
+  strictEqual(result, false); // external-path prompt rejected
+  deepStrictEqual(prefills, ['/tmp/file.txt']); // bug would resolve /fake/cwd/../file.txt
+});
+
+test('cd tracking (R1/R3): statements before cd resolve against session cwd, after against the cd target', async () => {
+  resetSessionState();
+  const prefills: Array<string | undefined> = [];
+  const ctx = createPrefillCaptureContext(prefills);
+  const result = await checkBashCommand(
+    'touch ./README.md && cd /tmp/deep && touch ../file.txt',
+    '/fake/cwd',
+    createCdTrackingConfig(['/tmp/deep']),
+    ctx,
+  );
+  strictEqual(result, false); // only the escaped path prompts; ./README.md stays project-local
+  deepStrictEqual(prefills, ['/tmp/file.txt']);
+});
+
+test('cd tracking (R2): chained relative cds compose', async () => {
+  resetSessionState();
+  await withTempDir('pi-gate-', async (dir) => {
+    mkdirSync(join(dir, 'a', 'b', 'c'), { recursive: true });
+    const ctx = createQueuedUIContext();
+    const result = await checkBashCommand('cd a && cd b/c && touch ../x', dir, createCdTrackingConfig(), ctx);
+    strictEqual(result, true); // dir/a/b/x is project-local
+    strictEqual(ctx._notifications.length, 0);
+  });
+});
+
+/** Assert a command escalates whole to the judge instead of per-statement evaluation. */
+async function assertEscalatesToJudge(command: string) {
+  resetSessionState();
+  const configResult = createConfigResult({
+    global: { bashAllow: [], externalAllow: [], commandVerificationModel: 'p/m' },
+  });
+  const ctx = createJudgeUIContext();
+  const outcomes: string[] = [];
+  const judgedPrompts: string[] = [];
+
+  const result = await checkBashCommand(command, '/fake/cwd', configResult, ctx, {
+    complete: async (_model, context) => {
+      judgedPrompts.push(JSON.stringify(context));
+      return createAssistantMessage(JUDGE_YES_RESPONSE);
+    },
+    hooks: { onJudgeOutcome: (outcome) => outcomes.push(outcome) },
+  });
+
+  strictEqual(result, true);
+  deepStrictEqual(outcomes, ['allowed']);
+  strictEqual(judgedPrompts.length, 1); // judge ran exactly once, for the whole command
+  // The command text appears JSON-escaped inside the serialized judge context.
+  strictEqual(judgedPrompts[0]!.includes(JSON.stringify(command).slice(1, -1)), true);
+}
+
+test('cd tracking (R4): dynamic cd target escalates to the judge', async () => {
+  await assertEscalatesToJudge('cd "$(pwd)" && touch x.txt');
+});
+
+test('cd tracking (R4): cd - escalates to the judge', async () => {
+  await assertEscalatesToJudge('cd - && touch x.txt');
+});
+
+test('cd tracking (R4): pushd escalates to the judge', async () => {
+  await assertEscalatesToJudge('pushd /tmp && touch x.txt');
+});
+
+test('cd tracking (R4): popd escalates to the judge', async () => {
+  await assertEscalatesToJudge('popd && touch x.txt');
+});
+
+test('cd tracking (R4): cd inside a subshell escalates to the judge', async () => {
+  await assertEscalatesToJudge('(cd /tmp) && touch x.txt');
+});
+
+test('cd tracking (R4): untrackable cwd without a judge falls back to manual confirm', async () => {
+  resetSessionState();
+  const configResult = createConfigResult();
+  const ctx = createQueuedUIContext();
+  ctx.queueConfirm(false);
+  const outcomes: string[] = [];
+
+  const result = await checkBashCommand('cd - && touch x.txt', '/fake/cwd', configResult, ctx, {
+    hooks: { onJudgeOutcome: (outcome) => outcomes.push(outcome) },
+  });
+
+  strictEqual(result, false);
+  deepStrictEqual(outcomes, ['no-judge']);
+  strictEqual(ctx._notifications.length, 1);
+  strictEqual(
+    ctx._notifications[0]!.message,
+    'Command working directory not statically trackable — manual approval required',
+  );
+});
+
+test('cd tracking (R5): cd inside command expansion leaves the outer cwd unchanged', async () => {
+  resetSessionState();
+  await withTempDir('pi-gate-', async (dir) => {
+    mkdirSync(join(dir, 'sub'));
+    const prefills: Array<string | undefined> = [];
+    const ctx = createPrefillCaptureContext(prefills);
+    // '../escape.txt' resolves against the unchanged session cwd (dir), not dir/sub.
+    const result = await checkBashCommand('echo $(cd sub) && touch ../escape.txt', dir, createCdTrackingConfig(), ctx);
+    strictEqual(result, false); // external-path prompt rejected
+    deepStrictEqual(prefills, [join(dirname(dir), 'escape.txt')]);
+  });
+});
+
+test('cd tracking (US3): relative cd with .. resolves against the sibling directory', async () => {
+  resetSessionState();
+  await withTempDir('pi-gate-', async (dir) => {
+    mkdirSync(join(dir, 'project'));
+    mkdirSync(join(dir, 'other'));
+    const prefills: Array<string | undefined> = [];
+    const ctx = createPrefillCaptureContext(prefills);
+    // '../other' is external to dir/project and not allow-listed, so the cd
+    // itself prompts; the prefill proves the resolution base.
+    const result = await checkBashCommand(
+      'cd ../other && touch x.txt',
+      join(dir, 'project'),
+      createCdTrackingConfig(),
+      ctx,
+    );
+    strictEqual(result, false);
+    deepStrictEqual(prefills, [join(dir, 'other')]);
+  });
+});
+
+test('cd tracking (US3): cd ~/projects resolves against the home directory', async () => {
+  resetSessionState();
+  const prefills: Array<string | undefined> = [];
+  const ctx = createPrefillCaptureContext(prefills);
+  // '~/projects' expands to $HOME/projects (external), so the cd prompts.
+  const result = await checkBashCommand('cd ~/projects && touch x.txt', '/fake/cwd', createCdTrackingConfig(), ctx);
+  strictEqual(result, false);
+  deepStrictEqual(prefills, [join(homedir(), 'projects')]);
+});
+
+test('cd tracking (US3): bare cd resolves against the home directory', async () => {
+  resetSessionState();
+  const prefills: Array<string | undefined> = [];
+  const ctx = createPrefillCaptureContext(prefills);
+  // Bare `cd` goes to $HOME; the subsequent touch resolves there.
+  const result = await checkBashCommand('cd && touch x.txt', '/fake/cwd', createCdTrackingConfig(), ctx);
+  strictEqual(result, false);
+  deepStrictEqual(prefills, [join(homedir(), 'x.txt')]);
 });
